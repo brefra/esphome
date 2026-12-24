@@ -95,14 +95,14 @@ uint16_t SHT1x::readRawData(ShtCommand command, uint8_t dataPin, uint8_t clockPi
 #ifdef ESP32
 	    portEXIT_CRITICAL(&mux);
 #endif 
-		return NAN;
+		return 0;
 	}
 	if (!waitForResultSHT(dataPin))
 	{
 #ifdef ESP32
 	    portEXIT_CRITICAL(&mux);
 #endif 
-		return NAN;
+		return 0;
 	}
 	uint16_t result = getData16SHT(dataPin, clockPin);
 	skipCrcSHT(dataPin, clockPin);
@@ -399,19 +399,21 @@ namespace sht1xsensor {
 static const char* TAG = "sht1xsensor.sensor";
 
 void SHT1XSensor::setup() {
-  ESP_LOGCONFIG(TAG, "Setting up SHT1X '%s'...", this->name_.c_str());
-  ESP_LOGCONFIG(TAG, "Data pin is '%d'...", this->data);
-  ESP_LOGCONFIG(TAG, "Clock pin is '%d'...", this->clock);
+  ESP_LOGD(TAG, "Setting up SHT1X '%s'...", ref.progmem_ptr());
+  ESP_LOGD(TAG, "Data pin is '%d'...", ref.progmem_ptr());
+  ESP_LOGD(TAG, "Clock pin is '%d'...", ref.progmem_ptr());
   this->sht1x_ = new SHT1x(this->data, this->clock);
-  ESP_LOGCONFIG(TAG, "Done setting up SHT1X '%s'...", this->name_.c_str());
+  ESP_LOGD(TAG, "Done setting up SHT1X '%s'...", ref.progmem_ptr());
 }
 
 void SHT1XSensor::update() {
   float temp = this->sht1x_->readTemperatureC();
+  ESP_LOGD(TAG, "Temperature: %.2f°C", temp);
   if (temp >= MIN_TEMP && temp <= MAX_TEMP) {
     this->temperature_sensor->publish_state(temp);
   }
   float humidity = this->sht1x_->readHumidity();
+  ESP_LOGD(TAG, "Humidity: %.2f%%", humidity);
   if (humidity >= 0 && humidity <= 100) {
     this->humidity_sensor->publish_state(humidity);
   }
