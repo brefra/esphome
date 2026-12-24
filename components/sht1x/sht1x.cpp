@@ -6,6 +6,7 @@
  */
 #include "sht1x.h"
 #include "esphome/core/log.h"
+#include <string_ref.h>
 
 SHT1x::SHT1x(uint8_t dataPin, uint8_t clockPin, Voltage voltage) : _dataPin(dataPin), _clockPin(clockPin), _voltage(voltage), _tempResolution(TemperatureMeasurementResolution::Temperature_14bit), _humidityResolution(HumidityMeasurementResolution::Humidity_12bit)
 {
