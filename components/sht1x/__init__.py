@@ -12,50 +12,34 @@ from esphome.const import (
     UNIT_PERCENT,
 )
 
-MULTI_CONF = True
-
-AUTO_LOAD = [ "binary_sensor", "sensor" ]
 CONF_DATA_PIN = "data_pin"
 CONF_CLOCK_PIN = "clock_pin"
 
-sht1x_ns = cg.esphome_ns.namespace('sht1x')
-SHT1XSensor = sht1x_ns.class_('SHT1XSensor', cg.Component)
+sht1x_ns = cg.esphome_ns.namespace("sht1x")
+SHT1XComponent = sht1x_ns.class_("SHT1XComponent", cg.PollingComponent)
 
 CONFIG_SCHEMA = (
     cv.Schema(
         {
-            cv.GenerateID(): cv.declare_id(SHT1XSensor),
+            cv.GenerateID(): cv.declare_id(SHT1XComponent),
+            cv.Required(CONF_DATA_PIN): cv.int_,
+            cv.Required(CONF_CLOCK_PIN): cv.int_,
             cv.Optional(CONF_HUMIDITY): sensor.sensor_schema(
-                unit_of_measurement=UNIT_PERCENT,
-                accuracy_decimals=0,
-                device_class=DEVICE_CLASS_HUMIDITY,
-                state_class=STATE_CLASS_MEASUREMENT,
+                kind=sensor.HUMIDITY
             ),
             cv.Optional(CONF_TEMPERATURE): sensor.sensor_schema(
-                unit_of_measurement=UNIT_CELSIUS,
-                accuracy_decimals=1,
-                device_class=DEVICE_CLASS_TEMPERATURE,
-                state_class=STATE_CLASS_MEASUREMENT,
+                kind=sensor.TEMPERATURE
             ),
-            cv.Required(CONF_DATA_PIN): cv.int_,
-            cv.Required(CONF_CLOCK_PIN): cv.int_
         }
     )
     .extend(cv.polling_component_schema("60s"))
-    .extend(cv.COMPONENT_SCHEMA)
 )
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
 
     cg.add(var.set_data(config[CONF_DATA_PIN]))
     cg.add(var.set_clock(config[CONF_CLOCK_PIN]))
 
-    if CONF_HUMIDITY in config:
-        sens = await sensor.new_sensor(config[CONF_HUMIDITY])
-        cg.add(var.set_humidity_sensor(sens))
-
-    if CONF_TEMPERATURE in config:
-        sens = await sensor.new_sensor(config[CONF_TEMPERATURE])
-        cg.add(var.set_temperature_sensor(sens))
+    await sensor.sub_sensors(config, hub=var).each(CONF_TEMPERATURE, CONF_HUMIDITY)

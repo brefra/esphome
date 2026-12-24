@@ -6,12 +6,32 @@
  */
 #pragma once
 
-#include "esphome/components/sensor/sensor.h"
 #include "esphome/core/component.h"
-#include "esphome/core/hal.h"
+#include "esphome/components/sensor/sensor.h"
 
-class SHT1x
-{
+namespace esphome::sht1x {
+
+/// This class implements support for the SHT1x series of temperature & humidity sensors.
+class SHT1XComponent final : public PollingComponent {
+  SUB_SENSOR(temperature)
+  SUB_SENSOR(humidity)
+
+  public:
+    void setup() override;
+    void update() override;
+    void set_data(int pin) { data_pin_ = pin; }
+    void set_clock(int pin) { clock_pin_ = pin; }
+
+  protected:
+    int data_pin_;
+    int clock_pin_;
+
+    SHT1xSensor* sht1x_;
+
+};
+
+class SHT1xSensor final {
+
   public:
     enum class Voltage : uint8_t
     {
@@ -80,30 +100,4 @@ class SHT1x
     const HumidityMeasurementResolution _humidityResolution;
 };
 
-
-namespace esphome {
-namespace sht1xsensor {
-
-/// This class implements support for
-class SHT1XSensor : public sensor::Sensor, public PollingComponent {
- public:
-  void setup() override;
-  void update() override;
-  void set_data(int pin) { data = pin; }
-  void set_clock(int pin) { clock = pin; }
-  void set_temperature_sensor(Sensor* sensor) { temperature_sensor = sensor; }
-  Sensor* get_temperature_sensor() { return temperature_sensor; }
-  void set_humidity_sensor(Sensor* sensor) { humidity_sensor = sensor; }
-  Sensor* get_humidity_sensor() { return humidity_sensor; }
-
- protected:
-  int data;
-  int clock;
-
-  SHT1x* sht1x_;
-  Sensor* temperature_sensor;
-  Sensor* humidity_sensor;
-};
-
-}  // namespace sht1xsensor
-}  // namespace esphome
+}  // namespace esphome::sht1x

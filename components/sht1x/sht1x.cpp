@@ -5,419 +5,438 @@
  * temperature / humidity sensors from Sensirion (www.sensirion.com).
  */
 #include "sht1x.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include <string_ref.h>
+#include "esphome/core/progmem.h"
 
-SHT1x::SHT1x(uint8_t dataPin, uint8_t clockPin, Voltage voltage) : _dataPin(dataPin), _clockPin(clockPin), _voltage(voltage), _tempResolution(TemperatureMeasurementResolution::Temperature_14bit), _humidityResolution(HumidityMeasurementResolution::Humidity_12bit)
+namespace esphome::sht1x {
+
+ESPHOME_LOG_TAG(TAG, "sht1x");
+
+static constexpr float SHT1X_SHT1X_MIN_TEMP = -40;
+static constexpr float SHT1X_SHT1X_MAX_TEMP = 254;
+
+void SHT1XComponent::update() {
+
+  // Read temperature from the sensor
+  float temp = this->sht1x_->readTemperatureC();
+  ESP_LOGD(TAG, "Temperature: %.2f°C", temp);
+  if (temp >= SHT1X_MIN_TEMP && temp <= SHT1X_MAX_TEMP) {
+    PUBLISH_STATE(this->temperature_sensor_, temp);
+  }
+
+  // Read humidity from the sensor
+  float humidity = this->sht1x_->readHumidity();
+  ESP_LOGD(TAG, "Humidity: %.2f%%", humidity);
+  if (humidity >= 0 && humidity <= 100) {
+    PUBLISH_STATE(this->humidity_sensor_, humidity);
+  }
+}
+
+void SHT1XComponent::setup() {
+  ESP_LOGD(TAG, "Setting up SHT1X");
+  this->sht1x_ = new SHT1xSensor(this->data, this->clock);
+  ESP_LOGD(TAG, "Done setting up SHT1X");
+}
+
+void SHT1XComponent::dump_config() {
+  ESP_LOGCONFIG(TAG,
+    "SHT1X:\n"
+    "- Data pin: %d\n",
+    "- Clock pin: %d\n",
+    LOG_STR_ARG(TypeStrings::get_log_str(this->data_pin_)),
+    LOG_STR_ARG(TypeStrings::get_log_str(this->clock_pin_))
+  );
+  LOG_UPDATE_INTERVAL(this);
+
+  LOG_SENSOR("  ", "Temperature", this->temperature_sensor_);
+  LOG_SENSOR("  ", "Humidity", this->humidity_sensor_);
+}
+
+
+SHT1x::SHT1x(uint8_t dataPin, uint8_t clockPin, Voltage voltage) : data_pin_(dataPin), clock_pin_(clockPin), _voltage(voltage), _tempResolution(TemperatureMeasurementResolution::Temperature_14bit), _humidityResolution(HumidityMeasurementResolution::Humidity_12bit)
 {
 }
 
 /* ================  Public methods ================ */
 
 /**
- * Reads the current temperature in degrees Celsius
- */
+* Reads the current temperature in degrees Celsius
+*/
 float SHT1x::readTemperatureC() const
 {
-	// Conversion coefficients from datasheet
-	const double D1 = getD1ForC(_voltage);
-	const double D2 = getD2ForC(_tempResolution);
+    // Conversion coefficients from datasheet
+    const double D1 = getD1ForC(_voltage);
+    const double D2 = getD2ForC(_tempResolution);
 
-	// Fetch raw value
-	uint16_t rawData = readRawData(ShtCommand::MeasureTemperature, _dataPin, _clockPin);
+    // Fetch raw value
+    uint16_t rawData = readRawData(ShtCommand::MeasureTemperature, data_pin_, clock_pin_);
 
-	// Convert raw value to degrees Celsius
-	float temperature = D1 + D2 * rawData;
+    // Convert raw value to degrees Celsius
+    float temperature = D1 + D2 * rawData;
 
-	return temperature;
+    return temperature;
 }
 
 /**
- * Reads the current temperature in degrees Fahrenheit
- */
+* Reads the current temperature in degrees Fahrenheit
+*/
 float SHT1x::readTemperatureF() const
 {
-	// Conversion coefficients from datasheet
-	const double D1 = getD1ForF(_voltage);
-	const double D2 = getD2ForF(_tempResolution);
+    // Conversion coefficients from datasheet
+    const double D1 = getD1ForF(_voltage);
+    const double D2 = getD2ForF(_tempResolution);
 
-	// Fetch raw value
-	uint16_t rawData = readRawData(ShtCommand::MeasureTemperature, _dataPin, _clockPin);
+    // Fetch raw value
+    uint16_t rawData = readRawData(ShtCommand::MeasureTemperature, data_pin_, clock_pin_);
 
-	// Convert raw value to degrees Fahrenheit
-	float temperature = D1 + D2 * rawData;
+    // Convert raw value to degrees Fahrenheit
+    float temperature = D1 + D2 * rawData;
 
-	return temperature;
+    return temperature;
 }
 
 /**
- * Reads current temperature-corrected relative humidity
- */
+* Reads current temperature-corrected relative humidity
+*/
 float SHT1x::readHumidity() const
 {
-	// Conversion coefficients from datasheet
-	const double C1 = getC1(_humidityResolution);
-	const double C2 = getC2(_humidityResolution);
-	const double C3 = getC3(_humidityResolution);
-	const double T1 = getT1(_humidityResolution);
-	const double T2 = getT2(_humidityResolution);
+    // Conversion coefficients from datasheet
+    const double C1 = getC1(_humidityResolution);
+    const double C2 = getC2(_humidityResolution);
+    const double C3 = getC3(_humidityResolution);
+    const double T1 = getT1(_humidityResolution);
+    const double T2 = getT2(_humidityResolution);
 
-	// Fetch the value from the sensor
-	uint16_t rawData = readRawData(ShtCommand::MeasureRelativeHumidity, _dataPin, _clockPin);
+    // Fetch the value from the sensor
+    uint16_t rawData = readRawData(ShtCommand::MeasureRelativeHumidity, data_pin_, clock_pin_);
 
-	// Apply linear conversion to raw value
-	double linearHumidity = C1 + C2 * rawData + C3 * rawData * rawData;
+    // Apply linear conversion to raw value
+    double linearHumidity = C1 + C2 * rawData + C3 * rawData * rawData;
 
-	// Get current temperature for humidity correction
-	float temperature = readTemperatureC();
+    // Get current temperature for humidity correction
+    float temperature = readTemperatureC();
 
-	// Correct humidity value for current temperature
-	float correctedHumidity = (temperature - 25.0) * (T1 + T2 * rawData) + linearHumidity;
+    // Correct humidity value for current temperature
+    float correctedHumidity = (temperature - 25.0) * (T1 + T2 * rawData) + linearHumidity;
 
-	return correctedHumidity;
+    return correctedHumidity;
 }
 
 /* ================  Private methods ================ */
 
 /**
- * Reads the raw data from sensor
- */
+* Reads the raw data from sensor
+*/
 uint16_t SHT1x::readRawData(ShtCommand command, uint8_t dataPin, uint8_t clockPin) const
 {
 #ifdef ESP32
-	// ESP32 is a multi core / multi processing chip
-	// It is necessary to disable task switches during the readings
-	portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-	portENTER_CRITICAL(&mux);
+    // ESP32 is a multi core / multi processing chip
+    // It is necessary to disable task switches during the readings
+    portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    portENTER_CRITICAL(&mux);
 #endif
 
-	if (!sendCommandSHT(command, dataPin, clockPin))
-	{
+    if (!sendCommandSHT(command, dataPin, clockPin))
+    {
 #ifdef ESP32
-	    portEXIT_CRITICAL(&mux);
+        portEXIT_CRITICAL(&mux);
 #endif 
-		return 0;
-	}
-	if (!waitForResultSHT(dataPin))
-	{
+        return 0;
+    }
+    if (!waitForResultSHT(dataPin))
+    {
 #ifdef ESP32
-	    portEXIT_CRITICAL(&mux);
+        portEXIT_CRITICAL(&mux);
 #endif 
-		return 0;
-	}
-	uint16_t result = getData16SHT(dataPin, clockPin);
-	skipCrcSHT(dataPin, clockPin);
+        return 0;
+    }
+    uint16_t result = getData16SHT(dataPin, clockPin);
+    skipCrcSHT(dataPin, clockPin);
 
 #ifdef ESP32
-	portEXIT_CRITICAL(&mux);
+    portEXIT_CRITICAL(&mux);
 #endif 
 
-	return result;
+    return result;
 }
 
-/**
- */
-bool SHT1x::sendCommandSHT(ShtCommand command, uint8_t dataPin, uint8_t clockPin) const
-{
-	// Transmission Start
-	//pinMode(dataPin, OUTPUT);
-	pinMode(clockPin, OUTPUT);
-	controlDataPin(dataPin, HIGH);
-	delayMicroseconds(1);
-	digitalWrite(clockPin, HIGH);
-	controlDataPin(dataPin, LOW);
-	delayMicroseconds(1);
-	digitalWrite(clockPin, LOW);
-	delayMicroseconds(1);
-	digitalWrite(clockPin, HIGH);
-	controlDataPin(dataPin, HIGH);
-	delayMicroseconds(1);
-	digitalWrite(clockPin, LOW);
-	delayMicroseconds(1);
 
-	// The command (3 msb are address and must be 000, and last 5 bits are command)
-	for (uint8_t i = 0; i < 8; i++)
-	{
-		controlDataPin(dataPin, !!(static_cast<uint8_t>(command) & (1 << (7 - i))));
-		digitalWrite(clockPin, HIGH);
-		delayMicroseconds(1);
-		digitalWrite(clockPin, LOW);
-		delayMicroseconds(1);
-	}
-
-	// Verify we get the correct ack
-	pinMode(dataPin, INPUT);
-	digitalWrite(clockPin, HIGH);
-	delayMicroseconds(1);
-	int ack = digitalRead(dataPin);
-	if (ack != LOW)
-	{
-		// Serial.println("Ack Error 0");
-		return false;
-	}
-	digitalWrite(clockPin, LOW);
-	delayMicroseconds(10);
-	ack = digitalRead(dataPin);
-	if (ack != HIGH)
-	{
-		// Serial.println("Ack Error 1");
-		return false;
-	}
-
-	return true;
-}
 
 /**
- */
+*/
 bool SHT1x::waitForResultSHT(uint8_t dataPin) const
 {
-	pinMode(dataPin, INPUT);
+    pinMode(dataPin, INPUT);
 
-	// wait for at most 1000ms for the result
-	// from the datasheet,
-	// "This takes a maximum of 20/80/320 ms for a 8/12/14bit measurement.
-	// The time varies with the speed of the internal oscillator and can be lower by up to 30%."
-	int ack = HIGH;
-	time_t startWait = millis();
+    // wait for at most 1000ms for the result
+    // from the datasheet,
+    // "This takes a maximum of 20/80/320 ms for a 8/12/14bit measurement.
+    // The time varies with the speed of the internal oscillator and can be lower by up to 30%."
+    int ack = HIGH;
+    time_t startWait = millis();
 
-	while (ack == HIGH)
-	{
-		delay(10);
-		ack = digitalRead(dataPin);
-		if (ack == LOW)
-		{
-			break;
-		}
-		if ((millis() - startWait) > 1000)
-		{
-			break;
-		}
-	}
+    while (ack == HIGH)
+    {
+        delay(10);
+        ack = digitalRead(dataPin);
+        if (ack == LOW)
+        {
+            break;
+        }
+        if ((millis() - startWait) > 1000)
+        {
+            break;
+        }
+    }
 
-	if (ack == HIGH)
-	{
-		// Serial.println("Ack Error 2"); // Can't do serial stuff here, need another way of reporting errors
-		return false;
-	}
+    if (ack == HIGH)
+    {
+        // Serial.println("Ack Error 2"); // Can't do serial stuff here, need another way of reporting errors
+        return false;
+    }
 
-	return true;
+    return true;
 }
 
 uint16_t SHT1x::getData16SHT(uint8_t dataPin, uint8_t clockPin) const
 {
-	uint8_t rawData[2];
-	memset(rawData, 0, 2);
+    uint8_t rawData[2];
+    memset(rawData, 0, 2);
 
-	// Get the most significant bits
-	pinMode(dataPin, INPUT);
+    // Get the most significant bits
+    pinMode(dataPin, INPUT);
 
-	rawData[0] = 0;
-	for (uint8_t i = 0; i < 8; ++i)
-	{
-		digitalWrite(clockPin, HIGH);
-		delayMicroseconds(1);
-		rawData[0] |= digitalRead(dataPin) << (7 - i);
-		delayMicroseconds(1);
-		digitalWrite(clockPin, LOW);
-		delayMicroseconds(1);
-	}
-	// Send the required ack
-	pinMode(dataPin, OUTPUT);
-	controlDataPin(dataPin, LOW);
+    rawData[0] = 0;
+    for (uint8_t i = 0; i < 8; ++i)
+    {
+        digitalWrite(clockPin, HIGH);
+        delayMicroseconds(1);
+        rawData[0] |= digitalRead(dataPin) << (7 - i);
+        delayMicroseconds(1);
+        digitalWrite(clockPin, LOW);
+        delayMicroseconds(1);
+    }
+    // Send the required ack
+    pinMode(dataPin, OUTPUT);
+    controlDataPin(dataPin, LOW);
 
-	pinMode(clockPin, OUTPUT);
-	digitalWrite(clockPin, HIGH);
-	delayMicroseconds(1);
-	digitalWrite(clockPin, LOW);
-	delayMicroseconds(1);
+    pinMode(clockPin, OUTPUT);
+    digitalWrite(clockPin, HIGH);
+    delayMicroseconds(1);
+    digitalWrite(clockPin, LOW);
+    delayMicroseconds(1);
 
-	// Get the least significant bits
-	pinMode(dataPin, INPUT);
+    // Get the least significant bits
+    pinMode(dataPin, INPUT);
 
-	rawData[1] = 0;
-	for (uint8_t i = 0; i < 8; ++i)
-	{
-		digitalWrite(clockPin, HIGH);
-		delayMicroseconds(1);
-		rawData[1] |= digitalRead(dataPin) << (7 - i);
-		delayMicroseconds(1);
-		digitalWrite(clockPin, LOW);
-		delayMicroseconds(1);
-	}
+    rawData[1] = 0;
+    for (uint8_t i = 0; i < 8; ++i)
+    {
+        digitalWrite(clockPin, HIGH);
+        delayMicroseconds(1);
+        rawData[1] |= digitalRead(dataPin) << (7 - i);
+        delayMicroseconds(1);
+        digitalWrite(clockPin, LOW);
+        delayMicroseconds(1);
+    }
 
-	// extract value from the big-endian raw data
-	uint16_t result = (rawData[0] << 8) | (rawData[1] << 0);
+    // extract value from the big-endian raw data
+    uint16_t result = (rawData[0] << 8) | (rawData[1] << 0);
 
-	return result;
+    return result;
 }
 
 /**
- */
+*/
 void SHT1x::skipCrcSHT(uint8_t dataPin, uint8_t clockPin) const
 {
-	// Skip acknowledge to end trans (no CRC)
-	//pinMode(dataPin, OUTPUT);
-	pinMode(clockPin, OUTPUT);
+    // Skip acknowledge to end trans (no CRC)
+    //pinMode(dataPin, OUTPUT);
+    pinMode(clockPin, OUTPUT);
 
-	controlDataPin (dataPin, HIGH);
-	digitalWrite(clockPin, HIGH);
-	digitalWrite(clockPin, LOW);
+    controlDataPin (dataPin, HIGH);
+    digitalWrite(clockPin, HIGH);
+    digitalWrite(clockPin, LOW);
 }
 
 double SHT1x::getC1(SHT1x::HumidityMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		-2.0468 // 12 bit
-		,
-		-2.0468 // 8 bit
-	};
+    const double VALUES[] = {
+        -2.0468 // 12 bit
+        ,
+        -2.0468 // 8 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
 }
 
 double SHT1x::getC2(SHT1x::HumidityMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		0.0367 // 12 bit
-		,
-		0.5872 // 8 bit
-	};
+    const double VALUES[] = {
+        0.0367 // 12 bit
+        ,
+        0.5872 // 8 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
 }
 
 double SHT1x::getC3(SHT1x::HumidityMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		-1.5955e-6 // 12 bit
-		,
-		-4.0845e-4 // 8 bit
-	};
+    const double VALUES[] = {
+        -1.5955e-6 // 12 bit
+        ,
+        -4.0845e-4 // 8 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
 }
 
 double SHT1x::getT1(SHT1x::HumidityMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		0.01 // 12 bit
-		,
-		0.01 // 8 bit
-	};
+    const double VALUES[] = {
+        0.01 // 12 bit
+        ,
+        0.01 // 8 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
 }
 
 double SHT1x::getT2(SHT1x::HumidityMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		0.00008 // 12 bit
-		,
-		0.00128 // 8 bit
-	};
+    const double VALUES[] = {
+        0.00008 // 12 bit
+        ,
+        0.00128 // 8 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
 }
 
 double SHT1x::getD1ForC(SHT1x::Voltage voltage) const
 {
-	const double VALUES[] = {
-		-40.1 // 5.0v
-		,
-		-39.8 // 4.0v
-		,
-		-39.7 // 3.5v
-		,
-		-39.66 // 3.3v, linear interpolation
-		,
-		-39.6 // 3.0v
-		,
-		-39.4 // 2.5v
-	};
+    const double VALUES[] = {
+        -40.1 // 5.0v
+        ,
+        -39.8 // 4.0v
+        ,
+        -39.7 // 3.5v
+        ,
+        -39.66 // 3.3v, linear interpolation
+        ,
+        -39.6 // 3.0v
+        ,
+        -39.4 // 2.5v
+    };
 
-	return VALUES[static_cast<uint8_t>(voltage)];
+    return VALUES[static_cast<uint8_t>(voltage)];
 }
 
 double SHT1x::getD1ForF(SHT1x::Voltage voltage) const
 {
-	const double VALUES[] = {
-		-40.2 // 5.0v
-		,
-		-39.6 // 4.0v
-		,
-		-39.5 // 3.5v
-		,
-		-39.42 // 3.3v, linear interpolation
-		,
-		-39.3 // 3.0v
-		,
-		-38.9 // 2.5v
-	};
+    const double VALUES[] = {
+        -40.2 // 5.0v
+        ,
+        -39.6 // 4.0v
+        ,
+        -39.5 // 3.5v
+        ,
+        -39.42 // 3.3v, linear interpolation
+        ,
+        -39.3 // 3.0v
+        ,
+        -38.9 // 2.5v
+    };
 
-	return VALUES[static_cast<uint8_t>(voltage)];
+    return VALUES[static_cast<uint8_t>(voltage)];
 }
 
 double SHT1x::getD2ForC(SHT1x::TemperatureMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		0.01 // 14 bit
-		,
-		0.04 // 12 bit
-	};
+    const double VALUES[] = {
+        0.01 // 14 bit
+        ,
+        0.04 // 12 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
 }
 
 double SHT1x::getD2ForF(SHT1x::TemperatureMeasurementResolution resolution) const
 {
-	const double VALUES[] = {
-		0.018 // 14 bit
-		,
-		0.072 // 12 bit
-	};
+    const double VALUES[] = {
+        0.018 // 14 bit
+        ,
+        0.072 // 12 bit
+    };
 
-	return VALUES[static_cast<uint8_t>(resolution)];
+    return VALUES[static_cast<uint8_t>(resolution)];
+}
+
+/**
+*/
+bool SHT1x::sendCommandSHT(ShtCommand command, uint8_t dataPin, uint8_t clockPin) const
+{
+    // Transmission Start
+    //pinMode(dataPin, OUTPUT);
+    pinMode(clockPin, OUTPUT);
+    controlDataPin(dataPin, HIGH);
+    delayMicroseconds(1);
+    digitalWrite(clockPin, HIGH);
+    controlDataPin(dataPin, LOW);
+    delayMicroseconds(1);
+    digitalWrite(clockPin, LOW);
+    delayMicroseconds(1);
+    digitalWrite(clockPin, HIGH);
+    controlDataPin(dataPin, HIGH);
+    delayMicroseconds(1);
+    digitalWrite(clockPin, LOW);
+    delayMicroseconds(1);
+
+    // The command (3 msb are address and must be 000, and last 5 bits are command)
+    for (uint8_t i = 0; i < 8; i++)
+    {
+        controlDataPin(dataPin, !!(static_cast<uint8_t>(command) & (1 << (7 - i))));
+        digitalWrite(clockPin, HIGH);
+        delayMicroseconds(1);
+        digitalWrite(clockPin, LOW);
+        delayMicroseconds(1);
+    }
+
+    // Verify we get the correct ack
+    pinMode(dataPin, INPUT);
+    digitalWrite(clockPin, HIGH);
+    delayMicroseconds(1);
+    int ack = digitalRead(dataPin);
+    if (ack != LOW)
+    {
+        // Serial.println("Ack Error 0");
+        return false;
+    }
+    digitalWrite(clockPin, LOW);
+    delayMicroseconds(10);
+    ack = digitalRead(dataPin);
+    if (ack != HIGH)
+    {
+        // Serial.println("Ack Error 1");
+        return false;
+    }
+
+    return true;
 }
 
 // We should never drive the output pin high to avoid contention of the shared line between controller and sensor
 // See datasheet!
 void SHT1x::controlDataPin(uint8_t dataPin, uint8_t val) const {
-  if (val) {
-    // Release the datapin
-    pinMode(dataPin, INPUT_PULLUP);
-  } else {
-    digitalWrite(dataPin, LOW);
-    pinMode(dataPin, OUTPUT);
-  }
+    if (val) {
+        // Release the datapin
+        pinMode(dataPin, INPUT_PULLUP);
+    } else {
+        digitalWrite(dataPin, LOW);
+        pinMode(dataPin, OUTPUT);
+    }
 }
 
-namespace esphome {
-namespace sht1xsensor {
-
-#define MIN_TEMP -40
-#define MAX_TEMP 254
-
-static const char* TAG = "sht1xsensor.sensor";
-
-void SHT1XSensor::setup() {
-  ESP_LOGD(TAG, "Setting up SHT1X '%s'...", ref.progmem_ptr());
-  ESP_LOGD(TAG, "Data pin is '%d'...", ref.progmem_ptr());
-  ESP_LOGD(TAG, "Clock pin is '%d'...", ref.progmem_ptr());
-  this->sht1x_ = new SHT1x(this->data, this->clock);
-  ESP_LOGD(TAG, "Done setting up SHT1X '%s'...", ref.progmem_ptr());
-}
-
-void SHT1XSensor::update() {
-  float temp = this->sht1x_->readTemperatureC();
-  ESP_LOGD(TAG, "Temperature: %.2f°C", temp);
-  if (temp >= MIN_TEMP && temp <= MAX_TEMP) {
-    this->temperature_sensor->publish_state(temp);
-  }
-  float humidity = this->sht1x_->readHumidity();
-  ESP_LOGD(TAG, "Humidity: %.2f%%", humidity);
-  if (humidity >= 0 && humidity <= 100) {
-    this->humidity_sensor->publish_state(humidity);
-  }
-}
-}  // namespace sht1xsensor
-}  // namespace esphome
+}  // namespace esphome::sht1x
